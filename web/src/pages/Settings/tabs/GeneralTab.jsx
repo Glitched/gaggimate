@@ -130,7 +130,9 @@ export function GeneralTab({
           <h3 className='text-md text-base-content mb-2 font-semibold'>Predictive Scale Delay</h3>
           <p className='text-base-content/85 mb-4 text-sm opacity-70'>
             Shuts off the process ahead of time based on the flow rate to account for any dripping
-            or delays in the control.
+            or delays in the control. A brew stops early by the drip plus the lag times the current
+            flow. Auto Adjust learns both from recent shots; editing either one restarts that
+            learning.
           </p>
           <div className='mb-4'>
             <ToggleField
@@ -142,21 +144,41 @@ export function GeneralTab({
           </div>
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
             <InputGroupField
-              label='Brew'
-              htmlFor='brewDelay'
+              label='Brew drip'
+              htmlFor='brewDrip'
+              unit='g'
+              unitAriaLabel='grams'
+              noMargin
+            >
+              <input
+                id='brewDrip'
+                name='brewDrip'
+                type='number'
+                min='0'
+                step='any'
+                className='grow'
+                placeholder='0'
+                value={formData.brewDrip}
+                onChange={onChange('brewDrip')}
+              />
+            </InputGroupField>
+            <InputGroupField
+              label='Brew lag'
+              htmlFor='brewLag'
               unit='ms'
               unitAriaLabel='milliseconds'
               noMargin
             >
               <input
-                id='brewDelay'
-                name='brewDelay'
+                id='brewLag'
+                name='brewLag'
                 type='number'
+                min='0'
                 step='any'
                 className='grow'
                 placeholder='0'
-                value={formData.brewDelay}
-                onChange={onChange('brewDelay')}
+                value={formData.brewLag}
+                onChange={onChange('brewLag')}
               />
             </InputGroupField>
             <InputGroupField

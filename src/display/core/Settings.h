@@ -4,9 +4,11 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <display/core/BrewStopModel.h>
 #include <display/core/Property.h>
 #include <display/core/constants.h>
 #include <display/core/utils.h>
+#include <mutex>
 #include <vector>
 
 #define PREFERENCES_KEY "controller"
@@ -85,7 +87,7 @@ class Settings {
     int getTargetGrindDuration() const { return targetGrindDuration.get(); }
     int getStartupMode() const { return startupMode.get(); }
     int getStandbyTimeout() const { return standbyTimeout.get(); }
-    double getBrewDelay() const { return brewDelay.get(); }
+    BrewStopParams getBrewStopParams() const;
     double getGrindDelay() const { return grindDelay.get(); }
     bool isDelayAdjust() const { return delayAdjust.get(); }
     String getPid() const { return pid.get(); }
@@ -175,7 +177,9 @@ class Settings {
     void setTargetGrindDuration(int target_duration);
     void setStartupMode(int startup_mode);
     void setStandbyTimeout(int standby_timeout);
-    void setBrewDelay(double brewDelay);
+    // Manual values restart the learning from there.
+    void setBrewStopParams(BrewStopParams params);
+    void learnBrewStop(double flow, double added);
     void setGrindDelay(double grindDelay);
     void setDelayAdjust(bool delay_adjust);
     void setPid(const String &pid);
@@ -247,6 +251,9 @@ class Settings {
 
   private:
     Preferences preferences;
+    BrewStopModel getBrewStopModel() const; // call with brewStopMutex held
+    mutable std::mutex brewStopMutex;       // written by the logic task after a shot, read by the web server
+
     PropertyRegistry registry; // must precede the properties, they register themselves here
 
     Property<String> selectedProfile{registry, "sp", ""};
@@ -257,7 +264,10 @@ class Settings {
     Property<float> pressureScaling{registry, "ps", DEFAULT_PRESSURE_SCALING};
     Property<double> targetGrindVolume{registry, "tgv", 18.0};
     Property<int> targetGrindDuration{registry, "tgd", 25000};
-    Property<double> brewDelay{registry, "del_br", 800.0};
+    // Starting point of the brew stop model and the shots it learned from, see BrewStopModel.
+    Property<double> brewDrip{registry, "br_drip", BrewStopParams{}.drip};
+    Property<double> brewLag{registry, "br_lag", BrewStopParams{}.lag};
+    Property<String> brewStopShots{registry, "br_shots", ""};
     Property<double> grindDelay{registry, "del_gd", 1000.0};
     Property<bool> delayAdjust{registry, "del_ad", true};
     Property<int> startupMode{registry, "sm", MODE_STANDBY};

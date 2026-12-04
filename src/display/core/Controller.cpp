@@ -648,7 +648,9 @@ void Controller::loopLogic() {
 
     // Process lifecycle under the lock (GM-147); events and NVS writes deferred past unlock.
     std::vector<const char *> events;
-    double newBrewDelay = -1.0;
+    bool brewStopObserved = false;
+    double brewStopFlow = 0.0;
+    double brewStopAdded = 0.0;
     double newGrindDelay = -1.0;
     {
         std::lock_guard<std::recursive_mutex> guard(processMutex);
@@ -663,6 +665,12 @@ void Controller::loopLogic() {
             }
             currentProcess->progress();
             if (!isActiveLocked()) {
+                if (currentProcess->getType() == MODE_BREW && settings.isDelayAdjust() &&
+                    currentVolumetricSource == VolumetricMeasurementSource::BLUETOOTH) {
+                    if (const auto *brew = static_cast<BrewProcess *>(currentProcess); brew->isFinishedOnWeight()) {
+                        brewStopObserver.begin(brew->stopFlow, brew->currentVolume, brew->scaleGlitches, millis());
+                    }
+                }
                 deactivateLocked(events);
             }
         }
@@ -673,18 +681,14 @@ void Controller::loopLogic() {
         }
         if (lastProcess != nullptr && lastProcess->isComplete() && !processCompleted && settings.isDelayAdjust()) {
             processCompleted = true;
-            if (lastProcess->getType() == MODE_BREW) {
-                if (auto *brewProcess = static_cast<BrewProcess *>(lastProcess);
-                    brewProcess->target == ProcessTarget::VOLUMETRIC) {
-                    newBrewDelay = brewProcess->getNewDelayTime();
-                }
-            } else if (lastProcess->getType() == MODE_GRIND) {
+            if (lastProcess->getType() == MODE_GRIND) {
                 if (auto *grindProcess = static_cast<GrindProcess *>(lastProcess);
                     grindProcess->target == ProcessTarget::VOLUMETRIC) {
                     newGrindDelay = grindProcess->getNewDelayTime();
                 }
             }
         }
+        brewStopObserved = brewStopObserver.poll(millis(), brewStopFlow, brewStopAdded);
     }
     // Queue the pump/valve-off frame before the end handlers run: they publish MQTT,
     // write the shot log and broadcast over the socket synchronously, and the frame
@@ -692,8 +696,8 @@ void Controller::loopLogic() {
     // second call at the end of this function is free when nothing changed.
     loopControl();
     dispatchEvents(events);
-    if (newBrewDelay >= 0) {
-        settings.setBrewDelay(newBrewDelay);
+    if (brewStopObserved) {
+        settings.learnBrewStop(brewStopFlow, brewStopAdded);
     }
     if (newGrindDelay >= 0) {
         settings.setGrindDelay(newGrindDelay);
@@ -766,6 +770,7 @@ bool Controller::startProcessLocked(Process *process, std::vector<const char *> 
         return false;
     }
     processCompleted = false;
+    brewStopObserver.cancel(); // the scale is about to be tared or poured on
     this->currentProcess = process;
     applyConnectionPriority(); // shot started -> tight BLE interval
     events.push_back("controller:process:start");
@@ -1067,7 +1072,7 @@ void Controller::activate() {
                                      profileManager->getSelectedProfile().isVolumetric() && isVolumetricAvailable()
                                          ? ProcessTarget::VOLUMETRIC
                                          : ProcessTarget::TIME,
-                                     settings.getBrewDelay()));
+                                     settings.getBrewStopParams()));
         break;
     case MODE_STEAM:
         startProcess(new SteamProcess(STEAM_SAFETY_DURATION_MS, settings.getSteamPumpPercentage()));
@@ -1249,13 +1254,16 @@ void Controller::onVolumetricMeasurement(double measurement, VolumetricMeasureme
         lastBluetoothMeasurement = millis();
     }
 
+    // This callback fires from the NimBLE task on core 0; deactivate()/clear() on
+    // other tasks can delete the processes, so hold the lock across the deref (GM-147).
+    std::lock_guard<std::recursive_mutex> guard(processMutex);
+    if (source == VolumetricMeasurementSource::BLUETOOTH) {
+        brewStopObserver.updateWeight(measurement, millis()); // before the source check: clear() resets the source
+    }
     if (currentVolumetricSource != source) {
         ESP_LOGD(LOG_TAG, "Ignoring volumetric measurement, source does not match");
         return;
     }
-    // This callback fires from the NimBLE task on core 0; deactivate()/clear() on
-    // other tasks can delete the processes, so hold the lock across the deref (GM-147).
-    std::lock_guard<std::recursive_mutex> guard(processMutex);
     if (currentProcess != nullptr) {
         currentProcess->updateVolume(measurement);
     }
@@ -1271,7 +1279,7 @@ bool Controller::isBluetoothScaleHealthy() const {
 
 void Controller::onFlush() {
     // Allocate outside the lock; reachable from the UI, AsyncTCP and BLE tasks (GM-147).
-    auto *flush = new BrewProcess(FLUSH_PROFILE, ProcessTarget::TIME, settings.getBrewDelay());
+    auto *flush = new BrewProcess(FLUSH_PROFILE, ProcessTarget::TIME);
     std::vector<const char *> events;
     {
         std::lock_guard<std::recursive_mutex> guard(processMutex);

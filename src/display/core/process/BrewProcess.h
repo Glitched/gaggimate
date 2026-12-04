@@ -2,6 +2,7 @@
 #define BREWPROCESS_H
 
 #include <algorithm>
+#include <display/core/BrewStopModel.h>
 #include <display/core/constants.h>
 #include <display/core/predictive.h>
 #include <display/core/process/Process.h>
@@ -11,7 +12,7 @@ class BrewProcess : public Process {
   public:
     Profile profile;
     ProcessTarget target;
-    double brewDelay;
+    BrewStopParams stopParams;
     unsigned int phaseIndex = 0;
     Phase currentPhase;
     ProcessPhase processPhase = ProcessPhase::RUNNING;
@@ -25,10 +26,12 @@ class BrewProcess : public Process {
     float currentFlow = 0.0f;
     float currentPressure = 0.0f;
     float waterPumped = 0.0f;
+    double stopFlow = 0.0; // g/s on the scale when the process finished
+    ScaleGlitchDetector scaleGlitches;
     VolumetricRateCalculator volumetricRateCalculator{PREDICTIVE_TIME};
 
-    explicit BrewProcess(Profile profile, ProcessTarget target, double brewDelay = 0.0)
-        : profile(profile), target(target), brewDelay(brewDelay) {
+    explicit BrewProcess(Profile profile, ProcessTarget target, BrewStopParams stopParams = {})
+        : profile(profile), target(target), stopParams(stopParams) {
         currentPhase = profile.phases.at(phaseIndex);
         processStarted = millis();
         currentPhaseStarted = millis();
@@ -41,6 +44,7 @@ class BrewProcess : public Process {
         currentVolume = volume;
         if (processPhase != ProcessPhase::FINISHED) { // only store measurements while active
             volumetricRateCalculator.addMeasurement(volume);
+            scaleGlitches.update(volume, millis());
         }
     }
 
@@ -59,10 +63,7 @@ class BrewProcess : public Process {
         }
         double volume = currentVolume;
         if (volume > 0.0) {
-            double currentRate = volumetricRateCalculator.getRate();
-            double predictedAddedVolume = currentRate * brewDelay;
-            predictedAddedVolume = std::clamp(predictedAddedVolume, 0.0, 8.0);
-            volume = currentVolume + predictedAddedVolume;
+            volume = currentVolume + stopParams.remaining(getScaleFlow(), weightTargetEndsShot());
         }
         float timeInPhase = static_cast<float>(millis() - currentPhaseStarted) / 1000.0f;
         return currentPhase.isFinished(target == ProcessTarget::VOLUMETRIC, volume, timeInPhase, currentFlow, currentPressure,
@@ -84,12 +85,36 @@ class BrewProcess : public Process {
         return brewVolume;
     }
 
-    double getNewDelayTime() {
-        double newDelay = brewDelay + volumetricRateCalculator.getOvershootAdjustMillis(getBrewVolume(), currentVolume);
-        if (newDelay <= 0.0 || newDelay >= PREDICTIVE_TIME) {
-            return -1;
+    // Flow into the cup in g/s, from the scale.
+    double getScaleFlow() const { return volumetricRateCalculator.getRate() * 1000.0; }
+
+    // Whether reaching this phase's weight target stops the pump. Otherwise the next phase keeps it running and no drip
+    // follows; adding the drip anyway would end a "2 g in the cup" pre-infusion at the first drop.
+    bool weightTargetEndsShot() const {
+        if (!currentPhase.hasVolumetricTarget()) {
+            return false;
         }
-        return newDelay;
+        const float value = currentPhase.getVolumetricTarget().value;
+        for (size_t i = phaseIndex + 1; i < profile.phases.size(); i++) {
+            const Phase &phase = profile.phases[i];
+            if (!phase.hasVolumetricTarget() || phase.getVolumetricTarget().value > value) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool isFinishedOnWeight() const {
+        return target == ProcessTarget::VOLUMETRIC && processPhase == ProcessPhase::FINISHED &&
+               lastExitReason == PhaseExitReason::TARGET_VOLUMETRIC;
+    }
+
+    // How far ahead of the target (ms) the shot was stopped, for the shot log. Just the lag if it did not stop on weight.
+    double getLeadTime() const {
+        if (!isFinishedOnWeight() || stopFlow <= 0.0) {
+            return stopParams.lag * 1000.0;
+        }
+        return std::min(stopParams.remaining(stopFlow) / stopFlow * 1000.0, PREDICTIVE_TIME);
     }
 
     bool isRelayActive() override {
@@ -157,6 +182,7 @@ class BrewProcess : public Process {
             } else {
                 processPhase = ProcessPhase::FINISHED;
                 finished = millis();
+                stopFlow = getScaleFlow();
             }
         }
     }

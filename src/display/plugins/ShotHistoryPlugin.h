@@ -74,7 +74,7 @@ class ShotHistoryPlugin : public Plugin {
     bool recording = false;
     bool extendedRecording = false;
     bool shotStartedVolumetric = false; // Track initial volumetric mode
-    double currentBrewDelay = 0.0;      // Brew delay (ms) the active shot was started with
+    uint16_t finalLeadTimeMs = 0;       // How far ahead of its weight target the shot was stopped
     unsigned long shotStart = 0;
     unsigned long extendedRecordingStart = 0;
     unsigned long lastWeightChangeTime = 0;
