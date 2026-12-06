@@ -86,7 +86,7 @@ struct ShotLogHeader {
     // Reason the shot itself ended = how the final phase exited (PhaseExitReason / PHASE_EXIT_REASON_*).
     uint8_t finalExitReason; // 1 byte
 
-    // Brew delay (predictive volumetric lead time, ms) the shot ran with, from Settings::getBrewDelay().
+    // How far ahead of the weight target (ms, at the final flow) the shot was stopped, from BrewProcess::getLeadTime().
     // Carved from the v5 reserved padding; old files have 0 here and old readers ignore it.
     uint16_t brewDelayMs; // 2 bytes
 

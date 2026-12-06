@@ -58,6 +58,9 @@ paths:
             required the AP password); on a shared network both read as the
             sentinel `"---unchanged---"`. The OTA upload token is never
             returned: `otaUploadEnabled` (boolean) says whether one is set.
+            `brewDrip` (g) and `brewLag` (ms) are the current estimate of how
+            early a brew has to stop: drip + lag * flow. Writing either one
+            discards the shots it was learned from.
     post:
       summary: Partial settings update
       description: |

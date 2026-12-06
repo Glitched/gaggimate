@@ -120,7 +120,31 @@ void Settings::setTargetGrindVolume(double target_grind_volume) { targetGrindVol
 
 void Settings::setTargetGrindDuration(const int target_duration) { targetGrindDuration.set(target_duration); }
 
-void Settings::setBrewDelay(double brew_Delay) { brewDelay.set(std::clamp(brew_Delay, 0.0, 4000.0)); }
+BrewStopModel Settings::getBrewStopModel() const {
+    return BrewStopModel({brewDrip.get(), brewLag.get()}, brewStopShots.get().c_str());
+}
+
+BrewStopParams Settings::getBrewStopParams() const {
+    std::lock_guard<std::mutex> guard(brewStopMutex);
+    return getBrewStopModel().fit();
+}
+
+void Settings::setBrewStopParams(BrewStopParams params) {
+    std::lock_guard<std::mutex> guard(brewStopMutex);
+    brewDrip.set(std::clamp(params.drip, 0.0, BrewStopParams::MAX_DRIP));
+    brewLag.set(std::clamp(params.lag, 0.0, BrewStopParams::MAX_LAG));
+    brewStopShots.set("");
+}
+
+void Settings::learnBrewStop(double flow, double added) {
+    std::lock_guard<std::mutex> guard(brewStopMutex);
+    BrewStopModel model = getBrewStopModel();
+    model.addShot(flow, added);
+    brewStopShots.set(model.serialize().c_str());
+    const BrewStopParams params = model.fit();
+    ESP_LOGI("Settings", "Brew stop: %.1f g after stopping at %.1f g/s -> drip %.2f g, lag %.2f s", added, flow, params.drip,
+             params.lag);
+}
 
 void Settings::setGrindDelay(double grind_Delay) { grindDelay.set(std::clamp(grind_Delay, 0.0, 4000.0)); }
 

@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "SystemInfo.h"
 #include <WiFi.h>
+#include <display/core/BrewStopModel.h>
 #include <display/core/ProfileManager.h>
 #include <display/core/process/Process.h>
 #include <mutex>
@@ -220,6 +221,7 @@ class Controller {
     mutable std::recursive_mutex processMutex;
     Process *currentProcess = nullptr;
     Process *lastProcess = nullptr;
+    BrewStopObserver brewStopObserver; // outlives the process, so turning the brew switch off does not end the calibration
 
     unsigned long lastPing = 0;
     unsigned long lastAction = 0;

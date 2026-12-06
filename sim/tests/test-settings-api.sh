@@ -14,7 +14,7 @@ for i in $(seq 1 40); do
 done
 
 # Leave the sim as we found it: snapshot the keys this suite changes and POST them back on exit.
-KEYS="homekit targetSteamTemp targetWaterTemp homeAssistant pumpModelCoeffs brewDelay"
+KEYS="homekit targetSteamTemp targetWaterTemp homeAssistant pumpModelCoeffs brewDrip brewLag"
 SNAP=$(curl -s $B)
 restore() {
   [ -n "$SNAP" ] || return 0
@@ -60,9 +60,9 @@ code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: applicat
 check "non-object JSON returns 400" '400' "$code"
 
 echo "--- 7. String-typed numbers in JSON (web form state) parse"
-r=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"targetSteamTemp": "154", "brewDelay": "1.25"}' $B)
+r=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"targetSteamTemp": "154", "brewDrip": "1.25"}' $B)
 check "string int parsed" '154' "$(echo "$r" | jqf targetSteamTemp)"
-check "string double parsed" '1.25' "$(echo "$r" | jqf brewDelay)"
+check "string double parsed" '1.25' "$(echo "$r" | jqf brewDrip)"
 
 echo "--- 8. Values persist on GET"
 r=$(curl -s $B)

@@ -128,9 +128,6 @@ void ShotHistoryPlugin::record() {
                 strncpy(header.profileName, profile.label.c_str(), sizeof(header.profileName) - 1);
                 header.profileName[sizeof(header.profileName) - 1] = '\0';
                 header.phaseTransitionCount = 0; // Initialize phase transition count
-                // Brew delay (ms) the shot ran with; round and clamp into the uint16_t field
-                double delayMs = currentBrewDelay > 0.0 ? currentBrewDelay + 0.5 : 0.0;
-                header.brewDelayMs = delayMs > 65535.0 ? 65535 : static_cast<uint16_t>(delayMs);
                 // Write header placeholder
                 currentFile.write(&header, sizeof(header));
             }
@@ -245,6 +242,7 @@ void ShotHistoryPlugin::record() {
         header.sampleCount = sampleCount;
         header.durationMs = millis() - shotStart;
         header.finalExitReason = finalExitReason; // why the shot ended (last phase exit or manual abort)
+        header.brewDelayMs = finalLeadTimeMs;
         float finalWeight = currentBluetoothWeight;
         header.finalWeight = finalWeight > 0.0f ? encodeUnsigned(finalWeight, WEIGHT_SCALE, WEIGHT_MAX_VALUE) : 0;
         if (!currentFile.seek(0, SEEK_SET) || !currentFile.write(&header, sizeof(header))) {
@@ -308,8 +306,6 @@ void ShotHistoryPlugin::startRecording() {
             }
             // Capture initial volumetric mode state (brew by weight vs brew by time)
             shotStartedVolumetric = brewProcess->target == ProcessTarget::VOLUMETRIC;
-            // Capture the brew delay the shot runs with (fixed at process construction)
-            currentBrewDelay = brewProcess->brewDelay;
         }
     }
     currentId = padId(String(controller->getSettings().getHistoryIndex()));
@@ -356,6 +352,7 @@ void ShotHistoryPlugin::endRecording() {
             PhaseExitReason reason =
                 brewProcess->processPhase == ProcessPhase::FINISHED ? brewProcess->lastExitReason : PhaseExitReason::ABORTED;
             finalExitReason = static_cast<uint8_t>(reason);
+            finalLeadTimeMs = static_cast<uint16_t>(brewProcess->getLeadTime() + 0.5);
         }
     }
 

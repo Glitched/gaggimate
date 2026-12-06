@@ -335,11 +335,11 @@ is valid at parse time; load each route and watch for `Runtime.exceptionThrown`.
 ### Tests
 
 ```shell
-pio test -e native_autotune              # host-side Unity tests for the SIMC autotuner
+pio test -e native_autotune              # host-side Unity tests
 pio test -e native_autotune -f test_autotune_simc
 ```
 
-Only `test/test_autotune_simc` exists as a unit test. It direct-`#include`s `Autotune.cpp` so the native linker skips NayrodPID's Arduino-dependent siblings. There is no on-device test suite.
+`test/test_brew_stop_model` covers the brew stop model. `test/test_autotune_simc` direct-`#include`s `Autotune.cpp` so the native linker skips NayrodPID's Arduino-dependent siblings. There is no on-device test suite.
 
 The HTTP API has black-box end-to-end suites that run against the simulator (`sim/tests/README.md`):
 
@@ -421,6 +421,11 @@ talks to it through the plain-types `HomekitBridge` interface. Keep it that way 
 Event id conventions: `controller:*` for machine state, `evt:*` for things pushed to the web UI over the WebSocket. (There are no `req:*`/`res:*` pairs any more — commands and queries are HTTP routes.)
 
 **Processes.** `core/process/` — `BrewProcess`, `SteamProcess`, `PumpProcess`, `GrindProcess` implement `Process` (`getPumpValue()`, `isRelayActive()`, `progress()`, `isComplete()`, ...). Exactly one runs at a time via `Controller::startProcess`.
+
+**Stopping on weight.** A brew stops early by `drip + lag * flow` (`core/BrewStopModel.h`), fitted over
+the last 12 shots that ended on their weight target. Drip only counts when the target ends the shot, not
+between phases. Learning lives in `BrewStopObserver`, outside the process, because turning the brew switch
+off deletes the process. Grinding still uses a single lead time (`grindDelay`).
 
 **Profiles.** `models/profile.h` defines the shape: a profile is a list of `Phase`s (preinfusion/brew), each with a pump target (pressure or flow), a `Transition` (instant/linear/ease*, over time/volumetric/pumped), and exit `Target`s. `ProfileManager` persists JSON under `/p` on LittleFS and handles schema migration. Favourites are the comma-separated id list in the `fp` setting, not the `favorite` field inside each profile file; the profile screen steps through `selected + favourites` in that order. `PhaseExitReason` values are persisted in shot logs — **never renumber them**. The phase and target
 lists are `PhaseList`/`TargetList` (PSRAM-allocated `std::vector`s, `profile.h`); a plain

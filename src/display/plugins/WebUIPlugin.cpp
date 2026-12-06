@@ -763,8 +763,14 @@ void WebUIPlugin::handleSettings(AsyncWebServerRequest *request) {
                 settings->setMomentaryButtons(patch.asBool("momentaryButtons"));
             if (patch.has("delayAdjust"))
                 settings->setDelayAdjust(patch.asBool("delayAdjust"));
-            if (patch.has("brewDelay"))
-                settings->setBrewDelay(patch.asDouble("brewDelay"));
+            if (patch.has("brewDrip") || patch.has("brewLag")) {
+                BrewStopParams params = settings->getBrewStopParams();
+                if (patch.has("brewDrip"))
+                    params.drip = patch.asDouble("brewDrip");
+                if (patch.has("brewLag"))
+                    params.lag = patch.asDouble("brewLag") / 1000.0;
+                settings->setBrewStopParams(params);
+            }
             if (patch.has("grindDelay"))
                 settings->setGrindDelay(patch.asDouble("grindDelay"));
             if (patch.has("timezone"))
@@ -906,7 +912,9 @@ void WebUIPlugin::handleSettings(AsyncWebServerRequest *request) {
     doc["smartGrindIp"] = settings.getSmartGrindIp();
     doc["smartGrindMode"] = settings.getSmartGrindMode();
     doc["momentaryButtons"] = settings.isMomentaryButtons();
-    doc["brewDelay"] = settings.getBrewDelay();
+    const BrewStopParams brewStop = settings.getBrewStopParams();
+    doc["brewDrip"] = round(brewStop.drip * 100.0) / 100.0;
+    doc["brewLag"] = round(brewStop.lag * 1000.0);
     doc["grindDelay"] = settings.getGrindDelay();
     doc["delayAdjust"] = settings.isDelayAdjust();
     doc["timezone"] = settings.getTimezone();
